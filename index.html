@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Spurlos</title>
+    <meta
+      name="description"
+      content="Verstecken für draußen: Einer sucht, alle anderen verschwinden – und die Zone schrumpft."
+    />
+    <meta name="theme-color" content="#0B1220" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+
+    <!-- iOS home-screen app -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Spurlos" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+
+    <!-- Preview of shared links -->
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta property="og:site_name" content="Spurlos" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:title" content="Spurlos – versteck dich, die Zone schrumpft" />
+    <meta
+      property="og:description"
+      content="Verstecken für draußen: Einer sucht, alle anderen verschwinden – und die Zone schrumpft."
+    />
+
+    <script>
+      /* The first start may fall into a dead zone or meet an old browser. Without this, the mark
+         would stand there for ever. (Plain script: the app itself may be what is missing.) */
+      (function () {
+        var KEY = 'spurlos.restarts'; // removed by hideSplash
+        var page = document.documentElement;
+        var broken = false;
+        var repairing = false;
+
+        function started() {
+          return page.hasAttribute('data-started'); // set by hideSplash
+        }
+
+        function say(text) {
+          var line = document.querySelector('#splash p');
+          if (line) line.textContent = text;
+          else if (!started()) addEventListener('DOMContentLoaded', say.bind(null, text));
+        }
+
+        /* Loads a file to its end, however often the connection breaks off or falls silent. */
+        function load(file, cache, done) {
+          var abort = new AbortController();
+          var timer;
+          function alive() {
+            clearTimeout(timer);
+            timer = setTimeout(abort.abort.bind(abort), 8000);
+          }
+          function read(reader) {
+            alive();
+            return reader.read().then(function (part) {
+              return part.done || read(reader);
+            });
+          }
+          alive();
+          fetch(file, { cache: cache, signal: abort.signal })
+            .then(function (response) {
+              return !response.body || read(response.body.getReader());
+            })
+            .then(done, function () {
+              setTimeout(load, 2000, file, cache, done);
+            })
+            .then(function () {
+              clearTimeout(timer);
+            });
+        }
+
+        /* Brings everything the page consists of into the browser's cache, then restarts. */
+        function repair() {
+          if (repairing || started()) return;
+          repairing = true;
+          var files = [location.href];
+          document
+            .querySelectorAll('script[src*="assets/"], link[href*="assets/"]')
+            .forEach(function (tag) {
+              files.push(tag.src || tag.href);
+            });
+          var left = files.length;
+          files.forEach(function (file, i) {
+            /* Without an entry it is still on its way, maybe on a connection that died without a
+               word. So ask for it once more, past the cache. */
+            var known = i > 0 && performance.getEntriesByName(file).length > 0;
+            load(file, known ? 'default' : 'reload', function () {
+              left -= 1;
+              if (left === 0) restart();
+            });
+          });
+        }
+
+        function restart() {
+          var restarts = 5;
+          try {
+            restarts = Number(sessionStorage.getItem(KEY)) || 0;
+            sessionStorage.setItem(KEY, String(restarts + 1));
+          } catch (e) {
+            /* storage blocked: take it slowly */
+          }
+          setTimeout(
+            function () {
+              if (!started()) location.reload();
+            },
+            Math.min(30000, 200 * Math.pow(3, restarts)),
+          );
+        }
+
+        function onError(event) {
+          var source = event.target;
+          if (started()) return;
+          if (source === window) {
+            broken = true;
+            /* Maybe not even ours: some browsers put scripts of their own into every page. */
+            setTimeout(function () {
+              say(
+                'Spurlos startet hier nicht. Es braucht iOS 16.4 oder neuer, auf Android einen aktuellen Browser.',
+              );
+            }, 3000);
+          } else if (/\/assets\/[^/]+$/.test(source.src || source.href)) {
+            page.setAttribute('data-missing', ''); // hideSplash leaves the mark on top
+            say('Das Netz war kurz weg. Gleich geht’s weiter …');
+            setTimeout(repair, 5000); // earlier if nothing else is on its way: see below
+          }
+        }
+
+        addEventListener('error', onError, true);
+        addEventListener('load', function () {
+          var whole = document.getElementById('splash') && !page.hasAttribute('data-missing');
+          if (!whole) repair();
+        });
+        setTimeout(function () {
+          var line = document.querySelector('#splash p');
+          if (!line || !line.textContent) say('Lädt noch … das Netz ist hier schwach.');
+        }, 6000);
+        setTimeout(function () {
+          if (!broken) repair(); // browsers wait for a dead connection for a minute or longer
+        }, 15000);
+      })();
+    </script>
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <style>html,body{background:#0b1220;height:100%;margin:0}#splash{z-index:1000;background:#0b1220;place-items:center;transition:opacity .36s;display:grid;position:fixed;inset:0}#splash:before{content:"";background:radial-gradient(circle at 50% 46%,#14263f,#0b1220 62%);animation:.7s ease-out both splash-glow;position:absolute;inset:0}[data-started] #splash{opacity:0;pointer-events:none}#splash svg{width:152px;animation:.7s cubic-bezier(.22,1,.36,1) both splash-in;position:relative}#splash p{color:#aebbd0;text-align:center;text-wrap:balance;margin:0;font:500 16px/1.45 system-ui,sans-serif;position:absolute;inset:auto 1.5rem 14%}#splash .p{transform-origin:574px 590px;animation:1.8s ease-out .4s infinite splash-ping}@keyframes splash-in{0%{opacity:0;transform:scale(1.25)}}@keyframes splash-glow{0%{opacity:0}}@media (display-mode:standalone){#splash svg{animation:none}}@keyframes splash-ping{0%{opacity:.8}to{opacity:0;transform:scale(5)}}@media (prefers-reduced-motion:reduce){#splash *,#splash:before{animation:none!important}}</style>
+    <script type="module" crossorigin src="./assets/index-CH2zMqYq.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/angle-y9CMn1qP.js">
+    <meta property="og:url" content="https://noahwilkens16-ui.github.io/spurlos/">
+    <meta property="og:image" content="https://noahwilkens16-ui.github.io/spurlos/icons/share.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="spurlos-part:GameMap" content="assets/GameMap-DfgMCKeL.js">
+    <meta name="spurlos-part:dist" content="assets/dist-CsuLGO9d.js">
+    <meta name="spurlos-part:workbox-window.prod.es5" content="assets/workbox-window.prod.es5-Bd17z0YL.js">
+  <link rel="manifest" href="./manifest.webmanifest"></head>
+  <body>
+    <div id="root"></div>
+    <div id="overlays"></div>
+    <div id="splash">
+      <svg viewBox="130 130 764 764" fill="none" aria-hidden="true">
+        <circle
+          cx="512"
+          cy="512"
+          r="330"
+          stroke="#5eead4"
+          stroke-opacity=".3"
+          stroke-width="16"
+          stroke-dasharray="44 30"
+        />
+        <circle cx="548" cy="548" r="236" stroke="#5eead4" stroke-opacity=".52" stroke-width="20" />
+        <circle
+          cx="574"
+          cy="590"
+          r="142"
+          fill="#2dd4bf"
+          fill-opacity=".13"
+          stroke="#2dd4bf"
+          stroke-width="28"
+        />
+        <circle class="p" cx="574" cy="590" r="46" stroke="#5eead4" stroke-width="8" />
+        <circle cx="574" cy="590" r="46" fill="#f8fafc" />
+      </svg>
+      <p role="status"></p>
+    </div>
+    <noscript>
+      <p
+        style="
+          position: fixed;
+          inset: auto 1.5rem 3rem;
+          z-index: 1001;
+          color: #f4f7ff;
+          text-align: center;
+          font-family: sans-serif;
+        "
+      >
+        Spurlos braucht JavaScript. Bitte schalte es in deinem Browser ein.
+      </p>
+    </noscript>
+    <link rel="stylesheet" crossorigin href="./assets/angle-CFCOHH-G.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-DxuzNj2X.css">
+  </body>
+</html>
