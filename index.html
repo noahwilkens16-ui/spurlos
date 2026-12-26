@@ -40,6 +40,12 @@
         var page = document.documentElement;
         var broken = false;
         var repairing = false;
+        var restarts = 5; // storage blocked: take it slowly
+        try {
+          restarts = Number(sessionStorage.getItem(KEY)) || 0;
+        } catch (e) {
+          /* see above */
+        }
 
         function started() {
           return page.hasAttribute('data-started'); // set by hideSplash
@@ -78,22 +84,33 @@
             });
         }
 
+        /* What the page consists of, besides itself. */
+        function parts() {
+          var tags = document.querySelectorAll('script[src*="assets/"], link[href*="assets/"]');
+          return Array.from(tags, function (tag) {
+            return tag.src || tag.href;
+          });
+        }
+
+        /* Without an entry it is still on its way, maybe on a connection that died without a word. */
+        function hasArrived(file) {
+          return performance.getEntriesByName(file).length > 0;
+        }
+
+        /* Nothing left to wait for but the phone itself, which may be old and slow. */
+        function isComplete() {
+          var isMissing = document.readyState === 'loading' || page.hasAttribute('data-missing');
+          return !isMissing && parts().every(hasArrived);
+        }
+
         /* Brings everything the page consists of into the browser's cache, then restarts. */
         function repair() {
           if (repairing || started()) return;
           repairing = true;
-          var files = [location.href];
-          document
-            .querySelectorAll('script[src*="assets/"], link[href*="assets/"]')
-            .forEach(function (tag) {
-              files.push(tag.src || tag.href);
-            });
-          var left = files.length;
-          files.forEach(function (file, i) {
-            /* Without an entry it is still on its way, maybe on a connection that died without a
-               word. So ask for it once more, past the cache. */
-            var known = i > 0 && performance.getEntriesByName(file).length > 0;
-            load(file, known ? 'default' : 'reload', function () {
+          var files = parts();
+          var left = files.length + 1;
+          [location.href].concat(files).forEach(function (file, i) {
+            load(file, i > 0 && hasArrived(file) ? 'default' : 'reload', function () {
               left -= 1;
               if (left === 0) restart();
             });
@@ -101,12 +118,10 @@
         }
 
         function restart() {
-          var restarts = 5;
           try {
-            restarts = Number(sessionStorage.getItem(KEY)) || 0;
             sessionStorage.setItem(KEY, String(restarts + 1));
           } catch (e) {
-            /* storage blocked: take it slowly */
+            /* storage blocked */
           }
           setTimeout(
             function () {
@@ -141,16 +156,23 @@
         });
         setTimeout(function () {
           var line = document.querySelector('#splash p');
-          if (!line || !line.textContent) say('Lädt noch … das Netz ist hier schwach.');
+          if (isComplete() || (line && line.textContent)) return;
+          say('Lädt noch … das Netz ist hier schwach.');
         }, 6000);
         setTimeout(function () {
-          if (!broken) repair(); // browsers wait for a dead connection for a minute or longer
+          if (!broken && !isComplete()) repair(); // browsers wait for a dead connection for a minute or longer
         }, 15000);
+        setTimeout(
+          function () {
+            if (!broken) repair();
+          },
+          30000 * (restarts + 1), // every restart gives a slow phone more time
+        );
       })();
     </script>
     <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
     <style>html,body{background:#0b1220;height:100%;margin:0}#splash{z-index:1000;background:#0b1220;place-items:center;transition:opacity .36s;display:grid;position:fixed;inset:0}#splash:before{content:"";background:radial-gradient(circle at 50% 46%,#14263f,#0b1220 62%);animation:.7s ease-out both splash-glow;position:absolute;inset:0}[data-started] #splash{opacity:0;pointer-events:none}#splash svg{width:152px;animation:.7s cubic-bezier(.22,1,.36,1) both splash-in;position:relative}#splash p{color:#aebbd0;text-align:center;text-wrap:balance;margin:0;font:500 16px/1.45 system-ui,sans-serif;position:absolute;inset:auto 1.5rem 14%}#splash .p{transform-origin:574px 590px;animation:1.8s ease-out .4s infinite splash-ping}@keyframes splash-in{0%{opacity:0;transform:scale(1.25)}}@keyframes splash-glow{0%{opacity:0}}@media (display-mode:standalone){#splash svg{animation:none}}@keyframes splash-ping{0%{opacity:.8}to{opacity:0;transform:scale(5)}}@media (prefers-reduced-motion:reduce){#splash *,#splash:before{animation:none!important}}</style>
-    <script type="module" crossorigin src="./assets/index-CH2zMqYq.js"></script>
+    <script type="module" crossorigin src="./assets/index-D2pTjNmo.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/angle-y9CMn1qP.js">
     <meta property="og:url" content="https://noahwilkens16-ui.github.io/spurlos/">
     <meta property="og:image" content="https://noahwilkens16-ui.github.io/spurlos/icons/share.jpg">
